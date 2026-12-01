@@ -131,8 +131,9 @@ func (l *Limiter) UpdateUser(tag string, added []panel.UserInfo, deleted []panel
 		l.deleteUserLimit(taguuid)
 		// The online device set is deliberately kept: a connection may have
 		// obtained it right before this call, and detaching it would strand
-		// that state outside GetOnlineDevice. Entries drain through the normal
-		// reference-count cleanup instead.
+		// that state outside GetOnlineDevice. New connections for a deleted
+		// user are rejected, so the set drains to empty and is removed by the
+		// GetOnlineDevice scan (CompareAndDelete on the empty set).
 		l.SpeedLimiter.Delete(taguuid)
 		l.DeleteAlive(deleted[i].Id)
 	}
@@ -284,12 +285,10 @@ func (l *Limiter) CheckLimit(taguuid string, ip netip.Addr, noUDPsource bool) (D
 
 	limit := int64(determineSpeedLimit(nodeLimit, userLimit)) * 1000000 / 8 // If you need the Speed limit
 	if limit > 0 {
-		if v, ok := l.SpeedLimiter.Load(taguuid); ok {
-			return v.(*rate.DynamicBucket), ipState, false
+		v, _ := l.SpeedLimiter.LoadOrStore(taguuid, rate.NewDynamicBucket(limit))
+		if b, ok := v.(*rate.DynamicBucket); ok {
+			return b, ipState, false
 		}
-		d := rate.NewDynamicBucket(limit)
-		l.SpeedLimiter.Store(taguuid, d)
-		return d, ipState, false
 	}
 	return nil, ipState, false
 }

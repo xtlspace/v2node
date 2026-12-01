@@ -129,6 +129,7 @@ func (c *Controller) Close() error {
 	// reportSem serializes this with an in-flight periodic report.
 	if c.server != nil && c.apiClient != nil && c.limiter != nil && c.info != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
 		if err := c.reportUserTrafficTask(ctx); err != nil {
 			log.WithFields(log.Fields{
 				"tag": c.tag,
@@ -137,7 +138,6 @@ func (c *Controller) Close() error {
 		} else {
 			log.WithField("tag", c.tag).Info("Final traffic report completed")
 		}
-		cancel()
 	}
 
 	limiter.DeleteLimiter(c.tag)

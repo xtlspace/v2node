@@ -37,7 +37,7 @@ func (v *V2Core) addInbound(config *core.InboundHandlerConfig) error {
 	}
 	handler, ok := rawHandler.(inbound.Handler)
 	if !ok {
-		return fmt.Errorf("not an InboundHandler: %s", err)
+		return fmt.Errorf("created object is not an InboundHandler: %T", rawHandler)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -330,10 +330,10 @@ func buildShadowsocks(nodeInfo *panel.NodeInfo, inbound *coreConf.InboundDetourC
 	}
 
 	sets, err := json.Marshal(settings)
-	inbound.Settings = (*json.RawMessage)(&sets)
 	if err != nil {
 		return fmt.Errorf("marshal shadowsocks settings error: %s", err)
 	}
+	inbound.Settings = (*json.RawMessage)(&sets)
 	return nil
 }
 
@@ -370,11 +370,11 @@ func buildHysteria2(nodeInfo *panel.NodeInfo, inbound *coreConf.InboundDetourCon
 	}
 	inbound.StreamSetting.FinalMask = finalmask
 	sets, err := json.Marshal(settings)
-	inbound.Settings = (*json.RawMessage)(&sets)
-	inbound.StreamSetting.HysteriaSettings = hysteriasetting
 	if err != nil {
 		return fmt.Errorf("marshal hysteria2 settings error: %s", err)
 	}
+	inbound.Settings = (*json.RawMessage)(&sets)
+	inbound.StreamSetting.HysteriaSettings = hysteriasetting
 	return nil
 }
 
@@ -388,10 +388,10 @@ func buildTuic(nodeInfo *panel.NodeInfo, inbound *coreConf.InboundDetourConfig) 
 	t := coreConf.TransportProtocol("tuic")
 	inbound.StreamSetting = &coreConf.StreamConfig{Network: &t}
 	sets, err := json.Marshal(settings)
-	inbound.Settings = (*json.RawMessage)(&sets)
 	if err != nil {
 		return fmt.Errorf("marshal tuic settings error: %s", err)
 	}
+	inbound.Settings = (*json.RawMessage)(&sets)
 	return nil
 }
 
@@ -435,9 +435,9 @@ func buildAnyTLS(nodeInfo *panel.NodeInfo, inbound *coreConf.InboundDetourConfig
 		}
 	}
 	sets, err := json.Marshal(settings)
-	inbound.Settings = (*json.RawMessage)(&sets)
 	if err != nil {
 		return fmt.Errorf("marshal anytls settings error: %s", err)
 	}
+	inbound.Settings = (*json.RawMessage)(&sets)
 	return nil
 }

@@ -101,10 +101,13 @@ func (c *Client) SetPostDialer(dial func(ctx context.Context, network, addr stri
 	if dial == nil {
 		return
 	}
-	c.router.post.Store(&http.Transport{
+	next := &http.Transport{
 		DialContext:       dial,
 		ForceAttemptHTTP2: false,
 		MaxIdleConns:      8,
 		IdleConnTimeout:   60 * time.Second,
-	})
+	}
+	if old := c.router.post.Swap(next); old != nil {
+		old.CloseIdleConnections()
+	}
 }

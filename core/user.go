@@ -70,15 +70,15 @@ func (vc *V2Core) DelUsers(users []panel.UserInfo, tag string, _ *panel.NodeInfo
 				continue
 			}
 		}
-		vc.users.uidMap.Delete(user)
-		if v, ok := vc.dispatcher.Counter.Load(tag); ok {
-			tc := v.(*counter.TrafficCounter)
-			tc.Delete(user)
-		}
 		if v, ok := vc.dispatcher.LinkManagers.Load(user); ok {
 			lm := v.(*dispatcher.LinkManager)
 			lm.CloseAll()
 			vc.dispatcher.LinkManagers.Delete(user)
+		}
+		vc.users.uidMap.Delete(user)
+		if v, ok := vc.dispatcher.Counter.Load(tag); ok {
+			tc := v.(*counter.TrafficCounter)
+			tc.Delete(user)
 		}
 		deleted = append(deleted, users[i])
 	}
@@ -285,8 +285,14 @@ func buildSSUser(tag string, userInfo *panel.UserInfo, cypher string, serverKey 
 		case "2022-blake3-chacha20-poly1305":
 			keyLength = 32
 		}
+		src := []byte(userInfo.Uuid)
+		if len(src) < keyLength {
+			padded := make([]byte, keyLength)
+			copy(padded, src)
+			src = padded
+		}
 		ssAccount := &shadowsocks_2022.Account{
-			Key: base64.StdEncoding.EncodeToString([]byte(userInfo.Uuid[:keyLength])),
+			Key: base64.StdEncoding.EncodeToString(src[:keyLength]),
 		}
 		return &protocol.User{
 			Level:   0,
