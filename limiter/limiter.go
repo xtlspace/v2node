@@ -436,7 +436,7 @@ func (l *Limiter) GetOnlineDevice(minTrafficKB int) ([]panel.OnlineUser, []*IPSt
 	minBytes := int64(minTrafficKB) * 1000
 	next := new(sync.Map)
 
-	l.UserOnlineIP.Range(func(_, value interface{}) bool {
+	l.UserOnlineIP.Range(func(key, value interface{}) bool {
 		set := value.(*onlineSet)
 
 		set.mu.Lock()
@@ -454,7 +454,12 @@ func (l *Limiter) GetOnlineDevice(minTrafficKB int) ([]panel.OnlineUser, []*IPSt
 			onlineUser = append(onlineUser, panel.OnlineUser{UID: state.UID, IP: ip.String()})
 			reported = append(reported, state)
 		}
+		empty := len(set.ips) == 0
 		set.mu.Unlock()
+
+		if empty {
+			l.UserOnlineIP.CompareAndDelete(key, value)
+		}
 		return true
 	})
 	l.setOldOnline(next)
