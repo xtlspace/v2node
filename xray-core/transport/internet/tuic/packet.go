@@ -261,28 +261,18 @@ func (c *udpPacketConn) writePacketOrFragments(message *udpMessage, dataLen int)
 	return c.writePackets(fragUDPMessage(message, c.udpMTU))
 }
 
-func (c *udpPacketConn) inputPacket(message *udpMessage) {
+func (c *udpPacketConn) inputPacket(message *udpMessage) bool {
 	c.touch()
-	if message.fragmentTotal <= 1 {
-		if debugPacketLogs && c.isServer {
-			errors.LogDebug(c.ctx, "TUIC received UDP packet on session=", c.sessionID, " size=", len(message.data), " dest=", message.destination)
-		}
-		select {
-		case c.data <- message:
-		default:
-			c.dropCount.Add(1)
-		}
-		return
+	message = c.defragger.feed(message)
+	if message == nil {
+		return false
 	}
-	if newMessage := c.defragger.feed(message); newMessage != nil {
-		if debugPacketLogs && c.isServer {
-			errors.LogDebug(c.ctx, "TUIC reassembled UDP fragment set on session=", c.sessionID, " size=", len(newMessage.data))
-		}
-		select {
-		case c.data <- newMessage:
-		default:
-			c.dropCount.Add(1)
-		}
+	select {
+	case c.data <- message:
+		return c.markStarted(message.destination)
+	default:
+		c.dropCount.Add(1)
+		return false
 	}
 }
 
