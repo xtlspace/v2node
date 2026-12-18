@@ -285,9 +285,21 @@ func (l *Limiter) CheckLimit(taguuid string, ip netip.Addr, noUDPsource bool) (D
 
 	limit := int64(determineSpeedLimit(nodeLimit, userLimit)) * 1000000 / 8 // If you need the Speed limit
 	if limit > 0 {
-		v, _ := l.SpeedLimiter.LoadOrStore(taguuid, rate.NewDynamicBucket(limit))
-		if b, ok := v.(*rate.DynamicBucket); ok {
-			return b, ipState, false
+		if v, ok := l.SpeedLimiter.Load(taguuid); ok {
+			if b, ok := v.(*rate.DynamicBucket); ok {
+				return b, ipState, false
+			}
+		} else {
+			// Avoid allocating a throwaway bucket for every connection: only
+			// create a candidate when the user has no bucket yet.
+			candidate := rate.NewDynamicBucket(limit)
+			if v, loaded := l.SpeedLimiter.LoadOrStore(taguuid, candidate); loaded {
+				if b, ok := v.(*rate.DynamicBucket); ok {
+					return b, ipState, false
+				}
+			} else {
+				return candidate, ipState, false
+			}
 		}
 	}
 	return nil, ipState, false

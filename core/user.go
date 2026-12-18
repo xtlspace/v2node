@@ -73,7 +73,7 @@ func (vc *V2Core) DelUsers(users []panel.UserInfo, tag string, _ *panel.NodeInfo
 		if v, ok := vc.dispatcher.LinkManagers.Load(user); ok {
 			lm := v.(*dispatcher.LinkManager)
 			lm.CloseAll()
-			vc.dispatcher.LinkManagers.Delete(user)
+			vc.dispatcher.LinkManagers.CompareAndDelete(user, lm)
 		}
 		vc.users.uidMap.Delete(user)
 		if v, ok := vc.dispatcher.Counter.Load(tag); ok {

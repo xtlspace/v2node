@@ -18,6 +18,8 @@ type ManagedWriter struct {
 	peer        *trafficWriter
 	ipState     *limiter.IPState
 	releaseOnce sync.Once
+	finishOnce  sync.Once
+	closeErr    error
 }
 
 func (w *ManagedWriter) WriteMultiBuffer(mb buf.MultiBuffer) error {
@@ -51,52 +53,80 @@ func (w *ManagedWriter) Flush() {
 	}
 }
 
-func (w *ManagedWriter) releaseIP() {
+// release performs the bookkeeping shared by Close and Interrupt. It is
+// idempotent so that outbound handlers, inbound handlers, and the dispatch
+// fallback can all clean up the same connection safely.
+func (w *ManagedWriter) release() {
 	w.releaseOnce.Do(func() {
+		w.Flush()
 		if w.ipState != nil {
 			w.ipState.Release()
+		}
+		if w.manager != nil {
+			w.manager.RemoveWriter(w)
 		}
 	})
 }
 
+func (w *ManagedWriter) finish(interrupt bool) {
+	w.release()
+	w.finishOnce.Do(func() {
+		if interrupt {
+			common.Interrupt(w.writer)
+			return
+		}
+		w.closeErr = common.Close(w.writer)
+	})
+}
+
 func (w *ManagedWriter) Close() error {
-	w.Flush()
-	w.releaseIP()
-	if w.manager != nil {
-		w.manager.RemoveWriter(w)
-	}
-	return common.Close(w.writer)
+	w.finish(false)
+	return w.closeErr
 }
 
 func (w *ManagedWriter) Interrupt() {
-	w.Flush()
-	w.releaseIP()
-	if w.manager != nil {
-		w.manager.RemoveWriter(w)
-	}
-	common.Interrupt(w.writer)
+	w.finish(true)
 }
 
 type LinkManager struct {
 	links  map[*ManagedWriter]buf.Reader
 	mu     sync.RWMutex
 	closed bool
+	owner  *DefaultDispatcher
+	key    string
 }
 
-func (m *LinkManager) AddLink(writer *ManagedWriter, reader buf.Reader) {
+func newLinkManager(owner *DefaultDispatcher, key string) *LinkManager {
+	return &LinkManager{
+		links: make(map[*ManagedWriter]buf.Reader),
+		owner: owner,
+		key:   key,
+	}
+}
+
+// AddLink reports whether the writer was registered. A false result means the
+// manager was closed (its last link ended or the user was removed) and the
+// caller must retry with a fresh manager.
+func (m *LinkManager) AddLink(writer *ManagedWriter, reader buf.Reader) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if !m.closed {
-		m.links[writer] = reader
+	if m.closed {
+		return false
 	}
+	m.links[writer] = reader
+	return true
 }
 
 func (m *LinkManager) RemoveWriter(writer *ManagedWriter) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	if !m.closed {
 		delete(m.links, writer)
+		if len(m.links) == 0 && m.owner != nil && m.key != "" {
+			m.closed = true
+			m.owner.LinkManagers.CompareAndDelete(m.key, m)
+		}
 	}
+	m.mu.Unlock()
 }
 
 func (m *LinkManager) CloseAll() {
@@ -106,6 +136,9 @@ func (m *LinkManager) CloseAll() {
 		return
 	}
 	m.closed = true
+	if m.owner != nil && m.key != "" {
+		m.owner.LinkManagers.CompareAndDelete(m.key, m)
+	}
 
 	links := m.links
 	m.links = make(map[*ManagedWriter]buf.Reader)

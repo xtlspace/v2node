@@ -166,6 +166,38 @@ func (d *DefaultDispatcher) FlushTraffic() {
 	})
 }
 
+func (d *DefaultDispatcher) getLinkManager(email string) *LinkManager {
+	if v, ok := d.LinkManagers.Load(email); ok {
+		return v.(*LinkManager)
+	}
+	candidate := newLinkManager(d, email)
+	v, _ := d.LinkManagers.LoadOrStore(email, candidate)
+	return v.(*LinkManager)
+}
+
+// addManagedLink registers a connection's writer and reader with the user's
+// LinkManager. If the manager was closed by a concurrent removal or CloseAll,
+// retry with a fresh one instead of attaching to an orphaned manager.
+func (d *DefaultDispatcher) addManagedLink(email string, writer *ManagedWriter, reader buf.Reader) {
+	for {
+		lm := d.getLinkManager(email)
+		writer.manager = lm
+		if lm.AddLink(writer, reader) {
+			return
+		}
+		d.LinkManagers.CompareAndDelete(email, lm)
+	}
+}
+
+func (d *DefaultDispatcher) getTrafficCounter(tag string) *counter.TrafficCounter {
+	if v, ok := d.Counter.Load(tag); ok {
+		return v.(*counter.TrafficCounter)
+	}
+	candidate := counter.NewTrafficCounter()
+	v, _ := d.Counter.LoadOrStore(tag, candidate)
+	return v.(*counter.TrafficCounter)
+}
+
 func (d *DefaultDispatcher) getLink(ctx context.Context) (*transport.Link, *transport.Link, *limiter.Limiter, error) {
 	opt := pipe.OptionsFromContext(ctx)
 	uplinkReader, uplinkWriter := pipe.New(opt...)
@@ -211,24 +243,18 @@ func (d *DefaultDispatcher) getLink(ctx context.Context) (*transport.Link, *tran
 			common.Interrupt(inboundLink.Reader)
 			return nil, nil, nil, errors.New("Limited ", user.Email, " by conn or ip")
 		}
-		v, _ := d.LinkManagers.LoadOrStore(user.Email, &LinkManager{
-			links: make(map[*ManagedWriter]buf.Reader),
-		})
-		lm := v.(*LinkManager)
 		managedWriter := &ManagedWriter{
 			writer:  uplinkWriter,
-			manager: lm,
 			ipState: ipState,
 		}
-		lm.AddLink(managedWriter, outboundLink.Reader)
+		d.addManagedLink(user.Email, managedWriter, outboundLink.Reader)
 		inboundLink.Writer = managedWriter
 		if w != nil {
 			sessionInbound.CanSpliceCopy = 3
 			inboundLink.Writer = rate.NewRateLimitWriter(inboundLink.Writer, w)
 			outboundLink.Writer = rate.NewRateLimitWriter(outboundLink.Writer, w)
 		}
-		cv, _ := d.Counter.LoadOrStore(sessionInbound.Tag, counter.NewTrafficCounter())
-		t := cv.(*counter.TrafficCounter)
+		t := d.getTrafficCounter(sessionInbound.Tag)
 
 		ts := t.GetCounter(user.Email)
 		managedWriter.userCounter = &ts.UpCounter
@@ -401,13 +427,8 @@ func (d *DefaultDispatcher) DispatchLink(ctx context.Context, destination net.De
 			common.Interrupt(outbound.Reader)
 			return errors.New("Limited ", user.Email, " by conn or ip")
 		}
-		v, _ := d.LinkManagers.LoadOrStore(user.Email, &LinkManager{
-			links: make(map[*ManagedWriter]buf.Reader),
-		})
-		lm := v.(*LinkManager)
 		managedWriter := &ManagedWriter{
 			writer:  outbound.Writer,
-			manager: lm,
 			ipState: ipState,
 		}
 		outbound.Writer = managedWriter
@@ -415,8 +436,7 @@ func (d *DefaultDispatcher) DispatchLink(ctx context.Context, destination net.De
 			sessionInbound.CanSpliceCopy = 3
 			outbound.Writer = rate.NewRateLimitWriter(outbound.Writer, w)
 		}
-		cv, _ := d.Counter.LoadOrStore(sessionInbound.Tag, counter.NewTrafficCounter())
-		t := cv.(*counter.TrafficCounter)
+		t := d.getTrafficCounter(sessionInbound.Tag)
 
 		ts := t.GetCounter(user.Email)
 		managedWriter.userCounter = &ts.DownCounter
@@ -443,7 +463,11 @@ func (d *DefaultDispatcher) DispatchLink(ctx context.Context, destination net.De
 		} else {
 			outbound.Reader = counterReader
 		}
-		lm.AddLink(managedWriter, outbound.Reader)
+		d.addManagedLink(user.Email, managedWriter, outbound.Reader)
+		// DispatchLink is synchronous and owns the lifecycle tracking attached
+		// above. Some outbounds return without closing link.Writer on error or
+		// early exit, so always release the writer when dispatching finishes.
+		defer managedWriter.Close()
 	}
 
 	sniffingRequest := content.SniffingRequest
