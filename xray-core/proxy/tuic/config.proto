@@ -52,4 +52,7 @@ message ServerConfig {
   
   // UDP timeout in seconds
   uint32 udp_timeout = 6;
+
+  // BBR profile: "standard", "conservative", "aggressive"
+  string bbr_profile = 7;
 }

@@ -54,6 +54,9 @@ type CommonNode struct {
 	//tuic
 	CongestionControl string `json:"congestion_control"`
 	ZeroRTTHandshake  bool   `json:"zero_rtt_handshake"`
+	// hysteria2 / tuic
+	BbrProfile string `json:"bbr_profile"`
+	Congestion string `json:"congestion"`
 	//anytls
 	PaddingScheme []string `json:"padding_scheme,omitempty"`
 	//hysteria hysteria2

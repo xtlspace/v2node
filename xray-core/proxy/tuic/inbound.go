@@ -98,6 +98,7 @@ func (i *Inbound) TUICInboundAuthenticator() tuictransport.Authenticator {
 func (i *Inbound) TUICInboundSettings() tuictransport.ServerSettings {
 	return tuictransport.ServerSettings{
 		CongestionControl: i.config.GetCongestionControl(),
+		BbrProfile:        i.config.GetBbrProfile(),
 		AuthTimeout:       seconds(i.config.GetAuthTimeout()),
 		ZeroRTTHandshake:  i.config.GetZeroRttHandshake(),
 		Heartbeat:         seconds(i.config.GetHeartbeat()),

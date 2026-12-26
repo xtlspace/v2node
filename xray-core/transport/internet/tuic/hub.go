@@ -82,6 +82,7 @@ func Listen(ctx context.Context, address xnet.Address, port xnet.Port, streamSet
 		Context:           listenerCtx,
 		TLSConfig:         serverTLSConfig,
 		CongestionControl: settings.CongestionControl,
+		BbrProfile:        settings.BbrProfile,
 		AuthTimeout:       settings.AuthTimeout,
 		ZeroRTTHandshake:  settings.ZeroRTTHandshake,
 		UDPTimeout:        settings.UDPTimeout,

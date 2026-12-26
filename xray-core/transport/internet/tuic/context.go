@@ -17,6 +17,7 @@ type settingsContextKey struct{}
 
 type ServerSettings struct {
 	CongestionControl string
+	BbrProfile        string
 	AuthTimeout       time.Duration
 	ZeroRTTHandshake  bool
 	Heartbeat         time.Duration

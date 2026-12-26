@@ -20,6 +20,7 @@ type TuicUserConfig struct {
 type TuicServerConfig struct {
 	Users             []*TuicUserConfig `json:"users"`
 	CongestionControl string            `json:"congestionControl"`
+	BbrProfile        string            `json:"bbrProfile"`
 	AuthTimeout       uint32            `json:"authTimeout"`
 	ZeroRttHandshake  bool              `json:"zeroRttHandshake"`
 	Heartbeat         uint32            `json:"heartbeat"`
@@ -31,6 +32,7 @@ func (c *TuicServerConfig) Build() (proto.Message, error) {
 	config := &tuic.ServerConfig{
 		Users:             make([]*protocol.User, 0, len(c.Users)),
 		CongestionControl: c.CongestionControl,
+		BbrProfile:        c.BbrProfile,
 		AuthTimeout:       c.AuthTimeout,
 		ZeroRttHandshake:  c.ZeroRttHandshake,
 		Heartbeat:         c.Heartbeat,

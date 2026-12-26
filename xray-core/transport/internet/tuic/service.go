@@ -39,6 +39,7 @@ type serverOptions struct {
 	Context           context.Context
 	TLSConfig         *tls.Config
 	CongestionControl string
+	BbrProfile        string
 	AuthTimeout       time.Duration
 	ZeroRTTHandshake  bool
 	UDPTimeout        time.Duration
@@ -52,6 +53,7 @@ type serverService struct {
 	tlsConfig         *tls.Config
 	quicConfig        *quic.Config
 	congestionControl string
+	bbrProfile        string
 	authTimeout       time.Duration
 	udpTimeout        time.Duration
 	authenticator     Authenticator
@@ -74,6 +76,10 @@ func newServerService(options serverOptions) (*serverService, error) {
 	case "cubic", "new_reno", "bbr":
 	default:
 		return nil, errors.New("unknown congestion control algorithm: ", options.CongestionControl)
+	}
+	bbrProfile, err := congestion.NormalizeBBRProfile(options.BbrProfile)
+	if err != nil {
+		return nil, errors.New("unknown bbr profile: ", options.BbrProfile).Base(err)
 	}
 	return &serverService{
 		ctx:       options.Context,
@@ -100,6 +106,7 @@ func newServerService(options serverOptions) (*serverService, error) {
 			KeepAlivePeriod: 20 * time.Second,
 		},
 		congestionControl: options.CongestionControl,
+		bbrProfile:        bbrProfile,
 		authTimeout:       options.AuthTimeout,
 		udpTimeout:        options.UDPTimeout,
 		authenticator:     options.Authenticator,
@@ -177,7 +184,7 @@ func (s *serverService) setCongestion(conn *quic.Conn) {
 	if s.congestionControl != "bbr" {
 		return
 	}
-	congestion.UseBBR(conn, bbr.ProfileStandard)
+	congestion.UseBBR(conn, bbr.Profile(s.bbrProfile))
 }
 
 type serverSession struct {

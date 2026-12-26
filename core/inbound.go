@@ -352,13 +352,25 @@ func buildHysteria2(nodeInfo *panel.NodeInfo, inbound *coreConf.InboundDetourCon
 		Version: 2,
 	}
 	finalmask := &coreConf.FinalMask{}
-	if !s.Ignore_Client_Bandwidth && (s.UpMbps > 0 || s.DownMbps > 0) {
-		finalmask.QuicParams = &coreConf.QuicParamsConfig{
-			Congestion: "force-brutal",
-			BrutalUp:   up,
-			BrutalDown: down,
+	congestion := strings.ToLower(strings.TrimSpace(s.Congestion))
+	quicParams := &coreConf.QuicParamsConfig{}
+	switch congestion {
+	case "brutal":
+		if s.UpMbps <= 0 {
+			return fmt.Errorf("hysteria2 brutal mode requires up_mbps > 0")
 		}
+		quicParams.Congestion = "force-brutal"
+		quicParams.BrutalUp = up
+		quicParams.BrutalDown = down
+	case "", "bbr":
+		quicParams.Congestion = "bbr"
+		if s.BbrProfile != "" {
+			quicParams.BbrProfile = s.BbrProfile
+		}
+	default:
+		return fmt.Errorf("unsupported hysteria2 congestion: %s", s.Congestion)
 	}
+	finalmask.QuicParams = quicParams
 	if s.Obfs != "" && s.ObfsPassword != "" {
 		rawobfsJSON := json.RawMessage(fmt.Sprintf(`{"password":"%s"}`, s.ObfsPassword))
 		finalmask.Udp = []conf.Mask{
@@ -384,6 +396,7 @@ func buildTuic(nodeInfo *panel.NodeInfo, inbound *coreConf.InboundDetourConfig) 
 	settings := &coreConf.TuicServerConfig{
 		CongestionControl: s.CongestionControl,
 		ZeroRttHandshake:  s.ZeroRTTHandshake,
+		BbrProfile:        s.BbrProfile,
 	}
 	t := coreConf.TransportProtocol("tuic")
 	inbound.StreamSetting = &coreConf.StreamConfig{Network: &t}
